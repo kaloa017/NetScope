@@ -29,6 +29,9 @@ namespace NetScope
             if (args.Length > 0 && args[0] == "--update-now") return UpdateNow();
             if (args.Length > 0 && args[0] == "--quictest") { File.WriteAllText(Path.Combine(BaseDir, "quictest.txt"), Inspect.SelfTestQuic()); return 0; }
 
+            if (args.Length > 0 && args[0] == "--archive-check") { File.WriteAllText(Path.Combine(BaseDir, "archive-check.txt"), Installer.RunningFromArchive().ToString()); return 0; }
+            if (Installer.RunningFromArchive()) return Installer.OfferInstall();
+
             bool noElevate = args.Contains("--no-elevate");
             if (!IsAdmin() && !noElevate)
             {

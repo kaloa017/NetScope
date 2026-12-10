@@ -6,8 +6,9 @@ what kind of traffic it is, and totals per country, app and category.
 A single ~280 KB exe for Windows 10/11. No installer, no driver, no runtime to install (it uses the .NET Framework 4.8 built into Windows).
 
 ## Download and setup
-1. Download `NetScope.zip` from the [Releases](../../releases) page and unzip it into any folder.
-2. Run `NetScope.exe`. It asks for admin rights, which Windows requires for packet capture.
+1. Download `NetScope.zip` from the [Releases](../../releases) page.
+2. Open it and run `NetScope.exe`. If you run it straight from the zip, NetScope offers to install itself to
+   `%LOCALAPPDATA%\Programs\NetScope` with a Start menu shortcut. Or unzip it (*Extract All…*) into any folder and run it from there. It asks for admin rights, which Windows requires for packet capture.
 3. On first start a setup window asks:
    - **Where is this PC?** Type your city, click the map, or detect it from your internet address.
    - **Location database:** downloads DB-IP Lite (≈70 MB, free, updated monthly) into a `data` folder next to the exe.
