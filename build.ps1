@@ -9,7 +9,8 @@ $args = @('/nologo', '/target:winexe', '/optimize+', '/unsafe', '/platform:anycp
     "/out:$out\NetScope.exe",
     "/win32manifest:$root\app.manifest",
     "/resource:$root\countries.dat,NetScope.countries.dat",
-    '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Management.dll')
+    '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Management.dll',
+    '/r:System.Web.Extensions.dll', '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll')
 if (Test-Path "$root\app.ico") { $args += "/win32icon:$root\app.ico" }
 & $csc @args @src
 if ($LASTEXITCODE -ne 0) { throw "Build failed" }

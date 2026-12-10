@@ -26,6 +26,7 @@ namespace NetScope
         {
             if (args.Length > 0 && args[0] == "--geotest") return GeoTest(args.Skip(1).ToArray());
             if (args.Length > 0 && args[0] == "--selftest") return SelfTest(args);
+            if (args.Length > 0 && args[0] == "--update-now") return UpdateNow();
             if (args.Length > 0 && args[0] == "--quictest") { File.WriteAllText(Path.Combine(BaseDir, "quictest.txt"), Inspect.SelfTestQuic()); return 0; }
 
             bool noElevate = args.Contains("--no-elevate");
@@ -45,19 +46,46 @@ namespace NetScope
                 }
             }
 
+            if (Updater.OnStartup()) return 0;
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             // UI-thread errors are logged and the app keeps running; background-thread errors are logged before exit.
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += (s, e) => LogCrash(e.Exception);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => LogCrash(e.ExceptionObject as Exception);
-            Application.Run(new MainForm());
+            Application.Run(new MainForm(args.Contains("--updated")));
             return 0;
         }
 
         public static string CrashLog
         {
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NetScope", "crash.log"); }
+        }
+
+        public static void LogError(string what, Exception ex) { LogCrash(new Exception(what, ex)); }
+
+        /// <summary>Headless update: check, download, verify and swap in place. Writes update.txt next to the exe.</summary>
+        static int UpdateNow()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("current=" + Updater.CurrentText);
+            int rc = 0;
+            try
+            {
+                var r = Updater.Check();
+                if (r == null) sb.AppendLine("up to date");
+                else
+                {
+                    sb.AppendLine("latest=" + r.Version.ToString(3) + " sha256=" + (r.Sha256 ?? "(none)"));
+                    Updater.Stage(r, null);
+                    sb.AppendLine("staged ok");
+                    sb.AppendLine(Updater.Apply() ? "applied" : "apply FAILED");
+                }
+            }
+            catch (Exception ex) { sb.AppendLine("error: " + ex.Message); rc = 1; }
+            File.WriteAllText(Path.Combine(BaseDir, "update.txt"), sb.ToString());
+            return rc;
         }
 
         static void LogCrash(Exception ex)

@@ -17,6 +17,12 @@ A single ~280 KB exe for Windows 10/11. No installer, no driver, no runtime to i
 
 You can reopen it any time from **Options → Setup…**.
 
+## Updates
+NetScope checks this repository's latest release at start and every 6 hours. A new version is downloaded in the background,
+its SHA-256 is checked against the digest GitHub publishes, and it replaces the exe when you close NetScope or click **Restart now**.
+Turn it off with **Options → Install updates automatically** (you then get a notice and an *Update now* button),
+or check by hand with **Options → Check for updates…**. Releases are tagged `vMAJOR.MINOR.PATCH` and must match `src\AssemblyInfo.cs`.
+
 ## Views
 - **Map**: arcs from your PC to every destination. Blue dots travel toward you (download) and amber dots travel away (upload).
   Countries are shaded by traffic. Hover a marker for details, double-click it to list its connections.

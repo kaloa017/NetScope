@@ -56,8 +56,13 @@ namespace NetScope
             {Classifier.Security, Color.FromArgb(0x6a,0xa8,0xc0)}, {Classifier.Other, Color.FromArgb(0x55,0x5d,0x66)},
         };
 
-        public MainForm()
+        readonly bool justUpdated;
+        bool restartAfterClose, updateBusy;
+        DateTime lastUpdateCheck = DateTime.MinValue;
+
+        public MainForm(bool justUpdated)
         {
+            this.justUpdated = justUpdated;
             Theme.Init(this);
             Text = "NetScope";
             BackColor = Theme.Bg;
@@ -88,7 +93,13 @@ namespace NetScope
             tick.Start();
             ShowPage(0);
             CheckBanners();
-            Shown += (s, e) => { if (!setupDone) BeginInvoke((Action)RunSetup); };
+            Shown += (s, e) =>
+            {
+                if (!setupDone) BeginInvoke((Action)RunSetup);
+                else if (justUpdated)
+                    ShowBanner("updated", "NetScope was updated to " + Updater.CurrentText + ".", "What's new",
+                        () => OpenUrl("https://github.com/" + Updater.Repo + "/releases/tag/v" + Updater.CurrentText));
+            };
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -104,6 +115,8 @@ namespace NetScope
             cap.StopAll();
             enr.Stop();
             etw.Stop();
+            // A downloaded update is swapped in on exit, so the next start runs the new version.
+            if (Updater.Staged != null && Updater.Apply() && restartAfterClose) Updater.Relaunch("--updated");
             base.OnFormClosing(e);
         }
 
@@ -353,22 +366,26 @@ namespace NetScope
             m.Items.Add(rdns);
             m.Items.Add(local);
             m.Items.Add(arcs);
+            var auto = new ToolStripMenuItem("Install updates automatically") { CheckOnClick = true, Checked = true };
+            auto.CheckedChanged += (s, e) => SaveSettings();
+            m.Items.Add(auto);
             m.Items.Add(new ToolStripSeparator());
             m.Items.Add("Reset all counters", null, (s, e) => { agg.Reset(); detailFlow = null; OnTick(); });
             m.Items.Add("Setup…", null, (s, e) => RunSetup());
             m.Items.Add("Update location database", null, (s, e) => StartGeoDownload());
+            m.Items.Add("Check for updates…", null, (s, e) => StartUpdateCheck(true));
             m.Items.Add("Open data folder", null, (s, e) => { Directory.CreateDirectory(Program.DataDir); Process.Start("explorer.exe", "\"" + Program.DataDir + "\""); });
             m.Items.Add(new ToolStripSeparator());
             m.Items.Add("About NetScope", null, (s, e) => MessageBox.Show(this,
-                "NetScope — live view of every packet entering and leaving this PC.\n\n" +
+                "NetScope " + Updater.CurrentText + " — live view of every packet entering and leaving this PC.\n\n" +
                 "Capture: Windows raw sockets (SIO_RCVALL), all interfaces, IPv4 + IPv6.\n" +
-                "Process attribution: Windows TCP/UDP owner tables.\n" +
+                "Process attribution: kernel network events (ETW), TCP/UDP owner tables as fallback.\n" +
                 "Hostnames: sniffed DNS answers, TLS SNI, QUIC Initial SNI, HTTP Host.\n\n" +
                 "IP geolocation by DB-IP.com (CC BY 4.0) — " + geo.Status + "\n" +
-                "Map data: Natural Earth (public domain).",
+                "Map data: Natural Earth (public domain).\n\nhttps://github.com/" + Updater.Repo,
                 "About NetScope", MessageBoxButtons.OK, MessageBoxIcon.Information));
-            m.Tag = new[] { rdns, local, arcs };
-            menuItems = new[] { rdns, local, arcs };
+            m.Tag = new[] { rdns, local, arcs, auto };
+            menuItems = new[] { rdns, local, arcs, auto };
             return m;
         }
         ToolStripMenuItem[] menuItems;
@@ -399,6 +416,64 @@ namespace NetScope
             }
             if (detailFlow != null) detail.Invalidate();
             CheckBanners();
+            if (setupDone && (DateTime.Now - started).TotalSeconds > 20 && (DateTime.Now - lastUpdateCheck).TotalHours >= 6)
+                StartUpdateCheck(false);
+        }
+
+        // =================================================================== updates
+
+        void StartUpdateCheck(bool manual)
+        {
+            if (updateBusy) return;
+            if (Updater.Staged != null) { if (manual) ShowUpdateReady(); return; }
+            updateBusy = true;
+            lastUpdateCheck = DateTime.Now;
+            bool install = manual || menuItems[3].Checked;
+            new Thread(() =>
+            {
+                Updater.Release r = null;
+                string err = null;
+                try
+                {
+                    r = Updater.Check();
+                    if (r != null && install) Updater.Stage(r, null);
+                }
+                catch (Exception ex) { err = ex.Message; Program.LogError("update", ex); }
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        updateBusy = false;
+                        if (err != null)
+                        {
+                            if (manual) MessageBox.Show(this, "Could not update NetScope:\n\n" + err, "NetScope", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                        else if (r == null)
+                        {
+                            if (manual) MessageBox.Show(this, "NetScope " + Updater.CurrentText + " is the latest version.", "NetScope", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        }
+                        else if (Updater.Staged != null) ShowUpdateReady();
+                        else
+                        {
+                            var rel = r;
+                            ShowBanner("update", "NetScope " + rel.Version.ToString(3) + " is available (you have " + Updater.CurrentText + ").", "Update now",
+                                () => { HideBanner(); StartUpdateCheck(true); });
+                        }
+                    }));
+                }
+                catch (InvalidOperationException) { } // window already closed
+            }) { IsBackground = true, Name = "update" }.Start();
+        }
+
+        void ShowUpdateReady()
+        {
+            ShowBanner("update", "NetScope " + Updater.Staged.Version.ToString(3) + " is downloaded and installs when you close NetScope.", "Restart now",
+                () => { restartAfterClose = true; Close(); });
+        }
+
+        static void OpenUrl(string url)
+        {
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
         }
 
         class Filter
@@ -916,6 +991,7 @@ namespace NetScope
             if (s.TryGetValue("rdns", out v)) menuItems[0].Checked = v == "1";
             if (s.TryGetValue("local", out v)) menuItems[1].Checked = v != "0";
             if (s.TryGetValue("allarcs", out v)) menuItems[2].Checked = v == "1";
+            if (s.TryGetValue("autoupdate", out v)) menuItems[3].Checked = v != "0";
         }
 
         void SaveSettings()
@@ -930,6 +1006,7 @@ namespace NetScope
                     "rdns=" + (menuItems[0].Checked ? "1" : "0"),
                     "local=" + (menuItems[1].Checked ? "1" : "0"),
                     "allarcs=" + (menuItems[2].Checked ? "1" : "0"),
+                    "autoupdate=" + (menuItems[3].Checked ? "1" : "0"),
                     "setup=" + (setupDone ? "1" : "0"),
                 });
             }
