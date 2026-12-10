@@ -100,8 +100,10 @@ namespace NetScope
                 sb.AppendLine("geo=" + geo.Status);
                 var agg = new Aggregator(geo);
                 var cap = new RawCapture(agg);
-                var enr = new Enricher(agg);
                 cap.Start();
+                var etw = new EtwNetwork(cap.IsLocal);
+                sb.AppendLine("etw=" + etw.Start() + " " + etw.Error);
+                var enr = new Enricher(agg, etw);
                 enr.Start();
                 sb.AppendLine("interfaces=" + string.Join(", ", cap.InterfaceNames) + " lastError=" + cap.LastError);
                 for (int i = 0; i < secs; i++) { Thread.Sleep(1000); agg.Tick(); }
@@ -110,12 +112,15 @@ namespace NetScope
                 sb.AppendLine(string.Format("flows={0} in={1} out={2} pktIn={3} pktOut={4} dns={5} err={6}",
                     flows.Count, agg.TotalIn, agg.TotalOut, agg.PktIn, agg.PktOut, agg.DnsNames.Count, cap.LastError));
                 sb.AppendLine(cap.Diag());
+                sb.AppendLine("apps: " + string.Join(" | ", flows.GroupBy(x => x.AppKey).OrderByDescending(g => g.Count()).Select(g => g.Key + "=" + g.Count())));
                 foreach (var f in flows.OrderByDescending(x => x.Bytes).Take(60))
                     sb.AppendLine(string.Format("{0} {1,-28} {2,-44} {3,-10} {4,-20} {5,-3} {6,-16} {7,-28} in={8} out={9} p={10}/{11} host[{12}]",
                         f.Initiator, f.Proc != null ? f.Proc.Display : f.AppName, f.RemoteEndpoint, f.Service, f.Category, f.Geo.CountryCode, f.Geo.City,
                         f.Asn != null ? f.Asn.ToString() : "", f.BytesIn, f.BytesOut, f.PktsIn, f.PktsOut, f.Host + " via " + f.HostSource));
+                sb.AppendLine("etwEvents=" + etw.Events + " owners=" + etw.Owners.Count);
                 cap.StopAll();
                 enr.Stop();
+                etw.Stop();
             }
             catch (Exception ex) { sb.AppendLine("ERROR " + ex); }
             File.WriteAllText(outFile, sb.ToString());

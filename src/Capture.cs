@@ -59,8 +59,8 @@ namespace NetScope
         public bool PtrTried;
 
         public string ProtoName { get { return Proto == 6 ? "TCP" : Proto == 17 ? "UDP" : Proto == 1 ? "ICMP" : Proto == 58 ? "ICMPv6" : Proto == 2 ? "IGMP" : "IP/" + Proto; } }
-        public string AppName { get { return Proc != null ? Proc.Name : ProcTries >= ProcessResolver.MaxTries ? (Initiator == 'I' ? "(no app listening)" : "(ended before lookup)") : "…"; } }
-        public string AppKey { get { return Proc != null ? Proc.Name : "Unattributed"; } }
+        public string AppName { get { return Proc != null ? Proc.Name : ProcTries >= ProcessResolver.MaxTries ? (Initiator == 'I' ? "(no app listening)" : "(closed before lookup)") : "…"; } }
+        public string AppKey { get { return Proc != null ? Proc.Name : ProcTries >= ProcessResolver.MaxTries ? (Initiator == 'I' ? "No app listening" : "Closed before lookup") : "Identifying…"; } }
         public string RemoteEndpoint
         {
             get
@@ -490,7 +490,8 @@ namespace NetScope
         volatile bool stop;
         int ptrInFlight;
 
-        public Enricher(Aggregator a) { agg = a; }
+        readonly EtwNetwork etw;
+        public Enricher(Aggregator a, EtwNetwork etw) { agg = a; this.etw = etw; }
 
         public void Start()
         {
@@ -502,12 +503,18 @@ namespace NetScope
 
         void Run()
         {
-            DateTime lastRefresh = DateTime.MinValue;
+            DateTime lastRefresh = DateTime.MinValue, lastPrune = DateTime.UtcNow;
             while (!stop)
             {
                 agg.NewFlow.WaitOne(400);
                 try
                 {
+                    if (etw != null)
+                    {
+                        int npid;
+                        while (etw.NewPids.TryDequeue(out npid)) Procs.Info(npid); // name it while the process is still alive
+                        if ((DateTime.UtcNow - lastPrune).TotalSeconds > 30) { etw.Prune(); lastPrune = DateTime.UtcNow; }
+                    }
                     var all = agg.Snapshot();
                     var pending = all.Where(f => f.Proc == null && f.ProcTries < ProcessResolver.MaxTries && (f.Proto == 6 || f.Proto == 17)).ToList();
                     if (pending.Count > 0 || (DateTime.UtcNow - lastRefresh).TotalSeconds > 5)
@@ -517,7 +524,8 @@ namespace NetScope
                     }
                     foreach (var f in pending)
                     {
-                        int pid = Procs.Lookup(f);
+                        int pid = etw != null ? etw.Lookup(f.Key) : -1;
+                        if (pid < 0) pid = Procs.Lookup(f);
                         if (pid >= 0) { f.Proc = Procs.Info(pid); f.NeedsClassify = true; }
                         else if ((DateTime.Now - f.First).TotalSeconds > 8) { f.ProcTries = ProcessResolver.MaxTries; f.NeedsClassify = true; }
                     }
@@ -602,6 +610,8 @@ namespace NetScope
 
         public int ActiveInterfaces { get { lock (listeners) return listeners.Select(l => l.Iface).Distinct().Count(); } }
         public string Diag() { lock (listeners) return string.Join("\n", listeners.Select(l => l.Iface + " " + l.Bound + " pkts=" + l.Packets + " sample=" + l.Sample)); }
+
+        public bool IsLocal(Addr a) { return locals.Contains(a); }
 
         public string[] InterfaceNames { get { lock (listeners) return listeners.Select(l => l.Iface).Distinct().ToArray(); } }
 

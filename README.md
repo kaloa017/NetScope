@@ -34,7 +34,10 @@ Free text searches everything. You can also narrow by field: `app:chrome`, `coun
   Bytes are IP-level (headers included).
 - Network adapters that offload segmentation can hand Windows one large segment in place of several wire packets,
   so packet counts can be slightly lower than on the wire. Byte counts are unaffected.
-- App: Windows TCP/UDP owner tables, polled as soon as a new connection appears.
+- App: live kernel network events (ETW, `Microsoft-Windows-Kernel-Network`). Windows reports the owning process with every
+  TCP/UDP send and receive, so even connections lasting a few milliseconds are attributed. The TCP/UDP owner tables
+  are the fallback. Traffic that no app owns is labelled by reason: **No app listening** (inbound broadcasts or probes
+  Windows dropped because no program had that port open) or **Closed before lookup** (rare, fallback path only).
 - Hostname: taken from the traffic itself. Sources are DNS answers, TLS SNI, HTTP Host, and QUIC/HTTP3 SNI
   (Initial packets are decrypted using the public keys from RFC 9001). Connections opened before NetScope started
   may show no hostname. *Options → Reverse-DNS* fills those in.

@@ -20,6 +20,7 @@ namespace NetScope
         readonly Aggregator agg;
         readonly RawCapture cap;
         readonly Enricher enr;
+        readonly EtwNetwork etw;
 
         Panel top, banner, status, content;
         TextBox filterBox;
@@ -71,12 +72,15 @@ namespace NetScope
             geo = new GeoService(Program.DataDir);
             agg = new Aggregator(geo);
             cap = new RawCapture(agg);
-            enr = new Enricher(agg);
+            etw = new EtwNetwork(cap.IsLocal);
+            enr = new Enricher(agg, etw);
 
             BuildUi();
             LoadSettings();
 
             cap.Start();
+            etw.Start();
+            AppDomain.CurrentDomain.ProcessExit += (s, e) => etw.Stop();
             enr.Start();
 
             tick = new System.Windows.Forms.Timer { Interval = 1000 };
@@ -99,6 +103,7 @@ namespace NetScope
             tick.Stop();
             cap.StopAll();
             enr.Stop();
+            etw.Stop();
             base.OnFormClosing(e);
         }
 
@@ -576,7 +581,7 @@ namespace NetScope
             TextRenderer.DrawText(g, totals, Theme.UI, new Rectangle(x, 0, status.Width - x, h), Theme.Dim, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
 
             int ifs = cap.ActiveInterfaces;
-            string right = (ifs > 0 ? "Capturing on " + string.Join(", ", cap.InterfaceNames) : "Not capturing") + "   ·   Locations: " + geo.Status;
+            string right = (ifs > 0 ? "Capturing on " + string.Join(", ", cap.InterfaceNames) : "Not capturing") + "   ·   Apps: " + (etw.Running ? "live (kernel events)" : "socket polling") + "   ·   Locations: " + geo.Status;
             var rs = TextRenderer.MeasureText(right, Theme.Small);
             int rx = status.Width - rs.Width - Theme.S(14);
             if (rx > x + TextRenderer.MeasureText(totals, Theme.UI).Width + Theme.S(20))
