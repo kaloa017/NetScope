@@ -1,0 +1,9 @@
+bin/
+data/
+*.mmdb
+*.mmdb.gz
+*.part
+*.zip
+selftest.txt
+geotest.txt
+quictest.txt
